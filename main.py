@@ -1,4 +1,4 @@
-# 高速搶單版本 (雙哨兵無縫交接 + 重登修復版)
+# 高速搶單版本 (極速調校 + 同頁補點 + 已搶過濾推播 + 雙哨兵無縫交接)
 import os
 import time
 import re
@@ -53,7 +53,7 @@ def safe_click(driver, element):
 def login_eip(driver, username, password):
     login_url = "https://eip2.sag.tw/SAGWeb/pages/authentication/login-v1"
     
-    # 🌟 關鍵修復 1：重登前先徹底清除過期的舊 Cookie，防止 Session 衝突卡死
+    # 重登前先徹底清除過期的舊 Cookie，防止 Session 衝突卡死
     try:
         driver.delete_all_cookies()
     except Exception:
@@ -76,12 +76,12 @@ def login_eip(driver, username, password):
             safe_click(driver, btn)
             break
             
-    # 🌟 關鍵修復 2：動態等待網址跳離 login 頁面（最長等 10 秒），確保伺服器已核發新憑證才放行
+    # 動態等待網址跳離 login 頁面（最長等 10 秒），確保伺服器已核發新憑證才放行
     for _ in range(20):
         time.sleep(0.5)
         if "login" not in driver.current_url.lower():
             break
-    time.sleep(1.0) # 給予瀏覽器寫入 Cookie 的最終緩衝
+    time.sleep(1.0)
 
 def check_and_auto_order(driver, targets, allowed_dates, secured_dates):
     try:
@@ -118,10 +118,8 @@ def check_and_auto_order(driver, targets, allowed_dates, secured_dates):
             meal_name = cleaned[:match.start()].strip()
             if meal_name:
                 parsed_items.append((current_date, meal_name, quota))
-                if quota > 0:
-                    if not allowed_dates or any(allowed in current_date for allowed in allowed_dates):
-                        available_meals.append((f"{current_date} {meal_name}", quota))
 
+    # ==================== ⚡ 執行搶單迴圈 ====================
     for date_str, meal_name, quota in parsed_items:
         if quota <= 0:
             continue
@@ -135,106 +133,127 @@ def check_and_auto_order(driver, targets, allowed_dates, secured_dates):
             continue
 
         print(f"\n[搶單觸發] 🎯 極速鎖定：{target_date_key} {meal_name} (名額: {quota})")
-        clicked_bowl = False
 
-        time.sleep(0.5) 
+        # 🌟 同頁補點機制：最多嘗試 2 次，避免第一擊因前端剛載入失手就直接重整網頁
+        for click_try in range(2):
+            clicked_bowl = False
 
-        # 🛡️ 視覺防禦判定（檢測黃色底色）
-        try:
-            date_rows = driver.find_elements(By.XPATH, f"//*[contains(text(), '{date_str}')]")
-            for d_elem in date_rows:
-                row_container = d_elem.find_element(
-                    By.XPATH, 
-                    "./ancestor::div[contains(@class, 'card-header') or contains(@class, 'header') or contains(@style, 'pink') or count(.//button | .//svg | .//img) >= 3][1]"
-                )
-                
-                is_yellow = driver.execute_script(r"""
-                    function isY(node) {
-                        if (!node) return false;
-                        var rgba = window.getComputedStyle(node).backgroundColor;
-                        var m = rgba.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-                        if (m) {
-                            var r = parseInt(m[1]), g = parseInt(m[2]), b = parseInt(m[3]);
-                            return (r > 190 && g > 190 && (r - b > 15));
-                        }
-                        return false;
-                    }
-                    var elem = arguments[0];
-                    return isY(elem) || isY(elem.parentElement) || (elem.firstElementChild ? isY(elem.firstElementChild) : false);
-                """, row_container)
-
-                if is_yellow:
-                    print(f"⏩ [視覺判定] {date_str} 呈現黃色底（已有訂單），自動略過！")
-                    secured_dates.add(target_date_key)
-                    clicked_bowl = "SKIP"
-                    break
-
-                clickables = row_container.find_elements(By.XPATH, ".//button | .//*[name()='svg'] | .//img | .//i | .//span[contains(@class, 'btn')]")
-                if len(clickables) >= 3:
-                    if safe_click(driver, clickables[2]):
-                        clicked_bowl = True
-                        print(f"[步驟 1] 👉 成功點擊 {date_str} 麵碗，等待彈窗...")
-                        break
-        except Exception:
-            pass
-
-        if clicked_bowl == "SKIP":
-            continue
-
-        if not clicked_bowl and date_str:
+            # 🛡️ 視覺防禦判定（檢測黃色底色）
             try:
-                noodle_icon = driver.find_element(By.XPATH, f"(//*[contains(text(), '{date_str}')]/following::*[(self::button or self::img or name()='svg') and not(contains(@class, 'arrow'))])[3]")
-                if safe_click(driver, noodle_icon):
-                    clicked_bowl = True
-                    print(f"[步驟 1] 👉 成功點擊 {date_str} 麵碗，等待彈窗...")
+                date_rows = driver.find_elements(By.XPATH, f"//*[contains(text(), '{date_str}')]")
+                for d_elem in date_rows:
+                    row_container = d_elem.find_element(
+                        By.XPATH, 
+                        "./ancestor::div[contains(@class, 'card-header') or contains(@class, 'header') or contains(@style, 'pink') or count(.//button | .//svg | .//img) >= 3][1]"
+                    )
+                    
+                    is_yellow = driver.execute_script(r"""
+                        function isY(node) {
+                            if (!node) return false;
+                            var rgba = window.getComputedStyle(node).backgroundColor;
+                            var m = rgba.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+                            if (m) {
+                                var r = parseInt(m[1]), g = parseInt(m[2]), b = parseInt(m[3]);
+                                return (r > 190 && g > 190 && (r - b > 15));
+                            }
+                            return false;
+                        }
+                        var elem = arguments[0];
+                        return isY(elem) || isY(elem.parentElement) || (elem.firstElementChild ? isY(elem.firstElementChild) : false);
+                    """, row_container)
+
+                    if is_yellow:
+                        print(f"⏩ [視覺判定] {date_str} 呈現黃色底（已有訂單），自動略過！")
+                        secured_dates.add(target_date_key)
+                        clicked_bowl = "SKIP"
+                        break
+
+                    clickables = row_container.find_elements(By.XPATH, ".//button | .//*[name()='svg'] | .//img | .//i | .//span[contains(@class, 'btn')]")
+                    if len(clickables) >= 3:
+                        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", clickables[2])
+                        if safe_click(driver, clickables[2]):
+                            clicked_bowl = True
+                            print(f"[步驟 1] 👉 成功點擊 {date_str} 麵碗 (第 {click_try+1} 次嘗試)，等待彈窗...")
+                            break
             except Exception:
                 pass
 
-        if not clicked_bowl:
-            continue
+            if clicked_bowl == "SKIP":
+                break
 
-        # ⚡ 動態攔截彈窗與防退訂機制
-        try:
-            wait = WebDriverWait(driver, 3)
-            wait.until(EC.presence_of_all_elements_located((By.XPATH, "//button[contains(text(), 'Accept') or contains(text(), '確定') or contains(text(), 'Cancel')]")))
-            
-            time.sleep(0.3) 
-            modal_text = driver.find_element(By.TAG_NAME, "body").text
-            
-            if "是否取消" in modal_text or "確定要取消" in modal_text:
-                print(f"🛑 [防禦攔截] 發現 {date_str} 已有訂單 (跳出取消視窗)！立即中斷操作並關閉視窗。")
-                cancel_btns = driver.find_elements(By.XPATH, "//button[contains(text(), 'Cancel') or contains(text(), '取消')]")
-                for cbtn in cancel_btns:
-                    if cbtn.is_displayed():
-                        safe_click(driver, cbtn)
-                        break
-                secured_dates.add(target_date_key)
-                continue
-            
-            accept_btns = driver.find_elements(By.XPATH, "//button[contains(text(), 'Accept') or contains(text(), '確定')]")
-            for abtn in accept_btns:
-                if abtn.is_displayed():
-                    safe_click(driver, abtn)
-                    print(f"[步驟 2] 👉 成功點擊彈窗【Accept】按鈕")
-                    break
+            if not clicked_bowl and date_str:
+                try:
+                    noodle_icon = driver.find_element(By.XPATH, f"(//*[contains(text(), '{date_str}')]/following::*[(self::button or self::img or name()='svg') and not(contains(@class, 'arrow'))])[3]")
+                    driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", noodle_icon)
+                    if safe_click(driver, noodle_icon):
+                        clicked_bowl = True
+                        print(f"[步驟 1] 👉 成功點擊 {date_str} 麵碗 (第 {click_try+1} 次嘗試)，等待彈窗...")
+                except Exception:
+                    pass
 
-            for _ in range(15):
-                page_after = driver.find_element(By.TAG_NAME, "body").text
-                if "數量不足" in page_after:
-                    print(f"❌ 搶單失敗：{date_str} 名額被極限秒殺。")
-                    break
-                elif "吃麵" in page_after:
-                    print(f"🎉 搶單成功：{date_str} {meal_name}")
+            if not clicked_bowl:
+                break
+
+            # ⚡ 動態攔截彈窗與防退訂機制（極速縮短至 1.5 秒超時）
+            try:
+                wait = WebDriverWait(driver, 1.5)
+                wait.until(EC.presence_of_all_elements_located((By.XPATH, "//button[contains(text(), 'Accept') or contains(text(), '確定') or contains(text(), 'Cancel')]")))
+                
+                time.sleep(0.2) 
+                modal_text = driver.find_element(By.TAG_NAME, "body").text
+                
+                if "是否取消" in modal_text or "確定要取消" in modal_text:
+                    print(f"🛑 [防禦攔截] 發現 {date_str} 已有訂單 (跳出取消視窗)！立即中斷操作並關閉視窗。")
+                    cancel_btns = driver.find_elements(By.XPATH, "//button[contains(text(), 'Cancel') or contains(text(), '取消')]")
+                    for cbtn in cancel_btns:
+                        if cbtn.is_displayed():
+                            safe_click(driver, cbtn)
+                            break
                     secured_dates.add(target_date_key)
-                    success_orders.append(f"{date_str} {meal_name}")
                     break
-                time.sleep(0.1)
+                
+                accept_btns = driver.find_elements(By.XPATH, "//button[contains(text(), 'Accept') or contains(text(), '確定')]")
+                for abtn in accept_btns:
+                    if abtn.is_displayed():
+                        safe_click(driver, abtn)
+                        print(f"[步驟 2] 👉 成功點擊彈窗【Accept】按鈕")
+                        break
 
-        except TimeoutException:
-            print("[下單異常]: TimeoutException - 系統彈跳視窗未跳出，可能網頁反應延遲。")
-        except Exception as e:
-            error_type = type(e).__name__
-            print(f"[下單異常]: {error_type} - {e}")
+                for _ in range(15):
+                    page_after = driver.find_element(By.TAG_NAME, "body").text
+                    if "數量不足" in page_after:
+                        print(f"❌ 搶單失敗：{date_str} 名額被極限秒殺。")
+                        break
+                    elif "吃麵" in page_after:
+                        print(f"🎉 搶單成功：{date_str} {meal_name}")
+                        secured_dates.add(target_date_key)
+                        success_orders.append(f"{date_str} {meal_name}")
+                        break
+                    time.sleep(0.1)
+                break  # 彈窗已處理完畢，跳出重試迴圈
+
+            except TimeoutException:
+                if click_try == 0:
+                    print(f"[重試補點] ⚠️ {date_str} 彈窗未跳出，0.3 秒後於同頁進行第 2 次點擊...")
+                    time.sleep(0.3)
+                else:
+                    print("[下單異常]: TimeoutException - 連續 2 次點擊彈跳視窗均未跳出。")
+            except Exception as e:
+                error_type = type(e).__name__
+                print(f"[下單異常]: {error_type} - {e}")
+                break
+
+    # ==================== 🔔 過濾推播清單 ====================
+    # 只有在搶單結束後「仍未搶到」且「屬於目標日期」的項目，才加入剩餘份數通知
+    for date_str, meal_name, quota in parsed_items:
+        if quota <= 0:
+            continue
+        if allowed_dates and not any(allowed in date_str for allowed in allowed_dates):
+            continue
+        target_date_key = date_str if date_str else meal_name
+        if target_date_key in secured_dates:
+            continue
+        available_meals.append((f"{date_str} {meal_name}", quota))
 
     return available_meals, success_orders
 
@@ -276,13 +295,13 @@ def main():
             return
 
         meal_url = "https://eip2.sag.tw/SAGWeb/SAG/BookMeal"
-        print("⚡ 極速模式啟動中 (已加入重登修復與計時安全下班)...")
+        print("⚡ 極速調校版啟動中 (同頁補點 + 已搶過濾推播 + 5.5 小時安全交接)...")
 
         max_checks = 99999
-        max_duration_seconds = int(5.5 * 3600)  # 🌟 跑滿 5.5 小時主動安全下班，拿綠色勾勾
+        max_duration_seconds = int(5.5 * 3600)  # 跑滿 5.5 小時主動安全下班
         start_time = time.time()
         
-        check_interval = 1.5 
+        check_interval = 0.5  # 🌟 極速巡檢間隔：從 1.5 秒壓縮至 0.5 秒
         last_notified_items = set()
         secured_dates = set()
 
